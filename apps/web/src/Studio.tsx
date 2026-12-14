@@ -13,7 +13,7 @@ import {
   Edge,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { Button, Input, Checkbox, Tag } from "antd";
+import { Button, Input, Checkbox, Tag, Segmented } from "antd";
 import { Field, NodeOptions } from "./Console";
 import { api, Data } from "./network";
 const types: Record<string, string> = {
@@ -286,7 +286,8 @@ export function ToolPicker({
   update: (key: string, value: any) => void;
 }) {
   const [search, filter] = useState("");
-  const tools: Data[] = catalog.tool_details || [];
+  const [source, switchSource] = useState("AgentScope 内置");
+  const tools: Data[] = (catalog.tool_details || []).filter((t: Data)=> (t.network ? "网络工具" : t.native ? "AgentScope 内置" : "平台扩展") === source);
   const visible = tools.filter((t) =>
     [t.name, t.id, t.description]
       .join(" ")
@@ -308,6 +309,16 @@ export function ToolPicker({
           清空
         </Button>
       </div>
+      <Segmented block options={["AgentScope 内置","网络工具","平台扩展"]} value={source} onChange={v=>{switchSource(v);filter("")}}/>
+      <small>{source === "AgentScope 内置" ? "规划工具仅跟踪本轮执行。文件工具使用隔离的任务目录。" : source==="网络工具" ? "自动检索百度和 Google。关键词会发送至两家搜索引擎，请勿传递敏感信息。" : "通过 FunctionTool 注册的业务工具与独立沙箱。"}</small>
+      {source === "网络工具" && <div className="between">
+        <Checkbox
+          checked={tools.length>0 && tools.every(t=>form.tools.includes(t.id))}
+          indeterminate={tools.some(t=>form.tools.includes(t.id)) && !tools.every(t=>form.tools.includes(t.id))}
+          onChange={e=>update("tools",e.target.checked?[...new Set([...form.tools,...tools.map(t=>t.id)])]:form.tools.filter((id:string)=>!tools.some(t=>t.id===id)))}
+        >全部网络工具</Checkbox>
+        <Tag>百度 · Google</Tag>
+      </div>}
       <Input
         aria-label="搜索工具"
         placeholder="搜索名称或用途"
@@ -315,7 +326,7 @@ export function ToolPicker({
         onChange={({ target: d }) => filter(d.value)}
       />
       {!visible.length && <p>没有匹配的工具</p>}
-      {(form.tools.includes("run_shell") ||
+      {source === "平台扩展" && (form.tools.includes("run_shell") ||
         form.tools.includes("run_python")) && (
         <Field
           label="沙箱超时（秒）"
@@ -356,7 +367,7 @@ export function ToolPicker({
                   >
                     {t.name}
                   </Checkbox>
-                  <small>{t.description}</small>
+                  <small>{(t.native || t.network) && <code>{t.id} · </code>}{t.description}</small>
                   {checked && t.id === "current_time" && (
                     <Field label="默认时区">
                       <select

@@ -127,6 +127,8 @@ def test_approval(client):
 def test_adapter(client, monkeypatch):
     offered = []
 
+    judgments = []
+
     class Model(BaseHTTPRequestHandler):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["content-length"])))
@@ -139,6 +141,10 @@ def test_adapter(client, monkeypatch):
                 ({}, "stop"),
             ]
             fn = "write_file" if "write_file" in offered[-1] else "group_report"
+            if "Write" in offered[-1]:
+                fn = "Write"
+            elif "WebSearch" in offered[-1]:
+                fn = "WebSearch"
             if fn in offered[-1] and not any(
                 m["role"] == "tool" for m in body["messages"]
             ):
@@ -149,11 +155,43 @@ def test_adapter(client, monkeypatch):
                     function=dict(
                         name=fn,
                         arguments=json.dumps(
-                            {"filename": "answer.txt", "content": "done"}
+                            {"query": "Python"}
+                            if fn == "WebSearch"
+                            else {"file_path": "/work/answer.txt", "content": "native"}
+                            if fn == "Write"
+                            else {"filename": "answer.txt", "content": "done"}
                             if fn == "write_file"
                             else {"group": "region", "metric": "amount"}
                         ),
                     ),
+                )
+                response = [
+                    ({"role": "assistant", "tool_calls": [call]}, None),
+                    ({}, "tool_calls"),
+                ]
+            if "GenerateStructuredOutput" in offered[-1] or (
+                "TeamAssign" in offered[-1]
+                and not any(m["role"] == "tool" for m in body["messages"])
+            ):
+                if "TeamAssign" in offered[-1]:
+                    name, args = "TeamAssign", dict(member="Member1", prompt="check")
+                else:
+                    name = "GenerateStructuredOutput"
+                    schema = next(
+                        t["function"]["parameters"]
+                        for t in body["tools"]
+                        if t["function"]["name"] == name
+                    )
+                    args = (
+                        dict(report="完整报告")
+                        if "report" in schema["properties"]
+                        else dict(result=judgments.pop(0), message="缺少交付")
+                    )
+                call = dict(
+                    index=0,
+                    id="call_" + str(len(offered)),
+                    type="function",
+                    function=dict(name=name, arguments=json.dumps(args)),
                 )
                 response = [
                     ({"role": "assistant", "tool_calls": [call]}, None),
@@ -224,6 +262,81 @@ def test_adapter(client, monkeypatch):
         artifact = result["artifacts"][0]["artifact_id"]
         assert c.get(f"artifacts/{artifact}/download").content == b"done"
         assert "write_file" in c.get("tasks/" + a["task_id"] + "/events").text
+        native = [
+            "Read",
+            "Write",
+            "Edit",
+            "TaskCreate",
+            "TaskGet",
+            "TaskList",
+            "TaskUpdate",
+        ]
+        from packages.network import NETWORK
+
+        assert not set(NETWORK).intersection(offered[0])
+        cfg = send(
+            c,
+            "config/agents",
+            name="native",
+            model="default",
+            tools=native + list(NETWORK),
+        )
+        sid = send(c, "sessions", agent_id=cfg["series"])["session_id"]
+        a = send(c, f"sessions/{sid}/turns", message="write")
+        process(claim())
+        result = c.get("tasks/" + a["task_id"] + "/result").json()
+        assert set(native + list(NETWORK)) <= offered[-1], offered[-1]
+        assert result.get("artifacts"), result
+        assert (
+            c.get(
+                result["artifacts"][0]["download_url"].removeprefix("/api/v1/")
+            ).content
+            == b"native"
+        )
+        cfg = send(
+            c, "config/agents", name="搜索", model="default", tools=["WebSearch"]
+        )
+        sid = send(c, "sessions", agent_id=cfg["series"])["session_id"]
+        a = send(c, f"sessions/{sid}/turns", message="search")
+        source = dict(title="Example", url="https://example.org/", source="Google")
+        with patch(
+            "packages.network.request",
+            return_value=json.dumps({"results": [source, source]}),
+        ) as request:
+            process(claim())
+            request.assert_called_once_with(
+                dict(tool="Search", category="general", query="Python", limit=5)
+            )
+        result = c.get("tasks/" + a["task_id"] + "/result").json()
+        assert result["result"]["sources"] == [source]
+        assert c.get("turns/" + a["turn_id"]).json()["output"]["sources"] == [source]
+        for mode, verdicts, expected in [
+            ("team", [], "pong"),
+            ("goal", ["fail", "pass"], "完整报告"),
+            ("goal", ["impossible"], None),
+            ("goal", ["fail", "fail"], None),
+        ]:
+            judgments[:] = verdicts
+            cfg = send(
+                c,
+                "config/agents",
+                name=mode,
+                mode=mode,
+                model="default",
+                members=["核对"],
+                attempts=2,
+            )
+            sid = send(c, "sessions", agent_id=cfg["series"])["session_id"]
+            a = send(c, f"sessions/{sid}/turns", message="report")
+            process(claim())
+            result = c.get("tasks/" + a["task_id"]).json()
+            assert not judgments, result
+            if expected:
+                assert result.get("result", {}).get("summary") == expected, result
+            else:
+                assert result["status"] == "failed" and "缺少交付" in result["error"], (
+                    result
+                )
     finally:
         server.shutdown()
         server.server_close()
@@ -562,3 +675,42 @@ def test_local_mcp(client, monkeypatch):
         finally:
             listener.should_exit = True
             thread.join(4)
+
+
+def test_edit_preset(client):
+    c = client
+    before = c.get("catalog").json()
+    data = dict(name="改名", model="default", source_agent="general")
+    draft = send(c, "config/agents", **data, published=False)
+    assert send(c, "config/agents", **data, published=False)["id"] == draft["id"]
+    v = send(c, "config/agents", **data)
+    new = send(c, "config/agents", name="改名2", model="default", series=v["series"])
+    assert v["series"] == draft["series"] == new["series"]
+    after = c.get("catalog").json()
+    assert len(after["agents"]) == len(before["agents"])
+    assert next(a for a in after["agents"] if a["id"] == "general")["name"] == "改名2"
+    send(c, "sessions", agent_id="general")
+    send(c, "sessions", agent_id=v["id"])
+
+
+def test_network_fallback():
+    from packages.network import network_functions
+
+    empty = json.dumps({"results": [], "links": ["https://www.google.com/"]})
+    news = json.dumps(
+        {
+            "results": [
+                {"source": "Google", "title": "report", "url": "https://example.org/"}
+            ],
+            "engines": [],
+        }
+    )
+    with patch("packages.network.search", side_effect=[empty, empty, news]) as call:
+        assert network_functions({"tools": ["WebSearch"]})[0]("example") == empty
+        assert call.call_count == 1
+        sources = {}
+        response = network_functions({"tools": ["WebSearch", "NewsSearch"]}, sources)[
+            0
+        ]("example")
+        assert json.loads(response)["results"][0]["category"] == "news"
+        assert sources["https://example.org/"]["source"] == "Google 新闻"

@@ -419,6 +419,8 @@ def manifest_for(body, c):
         ).model_dump()
     else:
         value = deepcopy(find(c, body.kind, body.source))
+    if value.get("mode") in ("realtime", "a2a"):
+        raise Invalid("远程和语音配置不能作为模板共享")
     slots = {}
 
     def slot(b):
@@ -438,7 +440,15 @@ def manifest_for(body, c):
         value["model"] = "default"
     if "mcp" in value.get("tools", []):
         raise Invalid("共享前请改用明确的连接器授权")
-    for k in ("id", "series", "manager", "version", "version_id", "created"):
+    for k in (
+        "id",
+        "series",
+        "source_agent",
+        "manager",
+        "version",
+        "version_id",
+        "created",
+    ):
         value.pop(k, None)
     value["skills"] = [k for k in value.get("skills", []) if k == "analysis"]
     return value, list(slots.values())

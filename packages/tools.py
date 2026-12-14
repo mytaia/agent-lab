@@ -9,6 +9,7 @@ from decimal import Decimal, DecimalException, localcontext
 from zoneinfo import ZoneInfo
 
 from packages.analysis import numeric
+from packages.network import NETWORK, network_functions
 
 ZONES = [
     "Asia/Shanghai",
@@ -28,7 +29,22 @@ COMMON = [
     "text_stats",
     "json_query",
 ]
+NATIVE = {
+    "TaskCreate": ("创建计划项", "将本轮工作拆解为多个步骤。", "任务规划"),
+    "TaskList": ("查看计划", "列出本轮计划与进度。", "任务规划"),
+    "TaskGet": ("查询计划项", "按编号查询本轮步骤的详情。", "任务规划"),
+    "TaskUpdate": ("更新计划项", "记录本轮计划的状态和依赖。", "任务规划"),
+    "Read": ("读取任务文本", "按行读取本任务的 UTF-8 文本。", "文件处理"),
+    "Write": ("生成文本文件", "在 /work 下生成可下载文件，不覆盖原件。", "文件处理"),
+    "Edit": (
+        "编辑文本文件",
+        "替换本轮生成的文本，配合 Read 和 Write 使用。",
+        "文件处理",
+    ),
+}
 CATALOG = {
+    **NATIVE,
+    **NETWORK,
     "read_file": (
         "读取文件",
         "列出本任务文件，读取 UTF-8 文本。允许沙箱读取本任务上传的文件。",
@@ -157,7 +173,7 @@ def convert_unit(value: float, source: str, target: str) -> str:
     return "不支持的单位组合"
 
 
-def functions(agent, data=None, files=None):
+def functions(agent, data=None, files=None, sources=None):
     options = agent.get("tool_options", {})
 
     def current_time() -> str:
@@ -224,4 +240,6 @@ def functions(agent, data=None, files=None):
         available.extend([sheet_rows, column_stats])
     if files is not None:
         available.append(save_markdown)
-    return [fn for fn in available if fn.__name__ in agent["tools"]]
+    return [
+        fn for fn in available if fn.__name__ in agent["tools"]
+    ] + network_functions(agent, sources)

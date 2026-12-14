@@ -31,8 +31,9 @@ from packages.core import (
 )
 from packages.graph import validate
 from packages.integrations import resolve
+from packages.network import NETWORK
 from packages.steps import check_steps
-from packages.tools import CATALOG, ZONES
+from packages.tools import CATALOG, NATIVE, ZONES
 from packages.workspace import TEXT, allowed
 
 
@@ -170,7 +171,16 @@ class ToolOptions(BaseModel):
 
 
 class Config(BaseModel):
+    mode: Literal["react", "goal", "team", "a2a", "realtime"] = "react"
+    criteria: str = Field("", max_length=1800)
+    attempts: int = Field(3, ge=1, le=6)
+    members: list[Annotated[str, Field(min_length=1, max_length=600)]] = Field(
+        default_factory=list, max_length=6
+    )
+    remote: str = Field("", max_length=128)
+
     series: str = ""
+    source_agent: str = ""
     description: str = Field("", max_length=500)
     avatar: str = Field("", max_length=12)
     manager: str = "本人"
@@ -202,10 +212,19 @@ def catalog(s, u):
         k for k in CATALOG if k != "mcp" or os.getenv("MCP_ENABLED") == "true"
     ]
     c["tool_details"] = [
-        dict(id=k, name=name, description=description, category=category)
+        dict(
+            id=k,
+            name=name,
+            description=description,
+            category=category,
+            native=k in NATIVE,
+            network=k in NETWORK,
+        )
         for k, (name, description, category) in CATALOG.items()
         if k in c["tools"]
     ]
+    c["remotes"] = list(json.loads(os.getenv("LAB_A2A") or "{}"))
+    c["voice_model"] = os.getenv("LAB_VOICE_MODEL", "")
     c["timezones"] = ZONES
     records = rows(s, u, "config", "agents")
     c["versions"] = [{**r.data, "created": r.created} for r in records]
@@ -213,11 +232,18 @@ def catalog(s, u):
     c["directories"] = [r.public() for r in rows(s, u, "directory")]
     c["connections"] = [r.public() for r in rows(s, u, "connector")]
     for directory in c["directories"]:
+        source = directory.get("source_agent")
+        if source and (not directory["enabled"] or directory["active"]):
+            c["agents"] = [a for a in c["agents"] if a["id"] != source]
         if directory["enabled"] and directory["active"]:
             a = next((x for x in c["versions"] if x["id"] == directory["active"]), None)
             if a:
                 c["agents"].append(
-                    {**a, "id": directory["directory_id"], "version_id": a["id"]}
+                    {
+                        **a,
+                        "id": source or directory["directory_id"],
+                        "version_id": a["id"],
+                    }
                 )
     return c
 
@@ -229,7 +255,7 @@ def find(c, k, key):
                 x["id"] == key
                 and x["published"]
                 and x.get("series")
-                and any(a["id"] == x["series"] for a in c["agents"])
+                and any(a.get("series") == x["series"] for a in c["agents"])
             ):
                 return x
     for r in c[k]:
@@ -268,14 +294,54 @@ def configure(
             validate(d)
             check_steps(s, u, d["nodes"], c["workflows"])
         if kind == "agents":
+            if cfg.mode != "react" and cfg.model == "local":
+                raise Invalid("表格流程不能使用此执行方式")
+            if cfg.mode in ("a2a", "realtime"):
+                if (
+                    cfg.tools
+                    or cfg.bindings
+                    or cfg.skills
+                    or cfg.output_format != "markdown"
+                ):
+                    raise Invalid(
+                        "远程与语音助手仅支持文本输出配置，不允许附加本地工具或技能"
+                    )
+                if (
+                    cfg.mode == "a2a"
+                    and cfg.published
+                    and cfg.remote not in c["remotes"]
+                ):
+                    raise Invalid("请先配置受信任的 A2A 服务")
+                if cfg.mode == "realtime" and cfg.published and not c["voice_model"]:
+                    raise Invalid("请先配置 LAB_VOICE_MODEL 和 LAB_VOICE_KEY")
+            if (
+                cfg.mode == "team"
+                and cfg.published
+                and (not cfg.members or any(not m.strip() for m in cfg.members))
+            ):
+                raise Invalid("请配置团队成员职责")
             for b in cfg.bindings:
                 if resolve(s, u, b)[1]["write"]:
                     raise Invalid("写操作请通过工作流审批")
-            directory = (
-                own(s, u, cfg.series, "directory", True)
-                if cfg.series
-                else add(s, u, "directory", dict(active="", enabled=True))
-            )
+            if cfg.series:
+                directory = own(s, u, cfg.series, "directory", True)
+            elif cfg.source_agent:
+                key = "directory_" + digest([u, cfg.source_agent])
+                directory = get(s, key, True)
+                if not directory:
+                    original = find(c, "agents", cfg.source_agent)
+                    if original.get("series"):
+                        raise Invalid("请通过智能体目录进行编辑")
+                    directory = add(
+                        s,
+                        u,
+                        "directory",
+                        dict(active="", enabled=True, source_agent=cfg.source_agent),
+                        key=key,
+                    )
+            else:
+                directory = add(s, u, "directory", dict(active="", enabled=True))
+            d["source_agent"] = directory.data.get("source_agent", "")
             d["series"] = directory.id
         if kind == "agents":
             find(c, "models", cfg.model)
@@ -303,6 +369,10 @@ def configure(
                 if v.data.get("series") == directory.id
             ]
             d["version"] = 1 + sum(v.data["published"] for v in versions)
+            if not cfg.published:
+                d["id"] = next(
+                    (v.data["id"] for v in versions if not v.data["published"]), d["id"]
+                )
             for v in versions:
                 if not v.data["published"]:
                     s.delete(v)
@@ -593,10 +663,21 @@ def upload(file: UploadFile, u: Owner):
             raise Invalid("文件名或格式不支持")
         if Path(name).suffix.lower() in {".csv", ".xlsx"}:
             read(raw, name)
+        elif name.lower().endswith(".wav"):
+            import io
+            import wave
+
+            with wave.open(io.BytesIO(raw), "rb") as audio:
+                if (
+                    audio.getnchannels(),
+                    audio.getsampwidth(),
+                    audio.getframerate(),
+                ) != (1, 2, 24000):
+                    raise Invalid("语音输入需为单声道 24 kHz PCM16 WAV")
         elif Path(name).suffix.lower() in TEXT:
             raw.decode("utf-8-sig")
         else:
-            raise Invalid("仅支持 UTF-8 文本、CSV 或 XLSX")
+            raise Invalid("仅支持 UTF-8 文本、WAV、CSV 或 XLSX")
     except Invalid:
         raise
     except Exception:

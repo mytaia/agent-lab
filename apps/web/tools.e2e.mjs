@@ -30,6 +30,15 @@ try {
     .click();
   await page.getByRole("tab",{name:"工具与权限"}).click();
   await page.getByText("可用工具 · 已选 7").waitFor();
+  await page.getByText("创建计划项",{exact:true}).click();
+  await page.getByText("网络工具",{exact:true}).click();
+  const network = page.getByText("全部网络工具",{exact:true})
+  await network.click()
+  await page.getByText("可用工具 · 已选 14").waitFor()
+  await network.click()
+  for(const name of ["网页搜索","新闻搜索","图片搜索","网页阅读","网页抓取","浏览器自动化"])
+    await page.getByText(name,{exact:true}).click();
+  await page.getByText("平台扩展",{exact:true}).click();
   await page.getByLabel("默认时区").selectOption("UTC");
   await page.getByLabel("搜索工具").fill("检索");
   await page.getByText("表格检索", { exact: true }).click();
@@ -41,6 +50,9 @@ try {
   await page.getByLabel("沙箱超时").selectOption("15");
   await page.getByRole("button", { name: "发布版本", exact: true }).click();
   await page.getByText(/已发布，新会话/).waitFor();
+  for(const tool of ["WebSearch","NewsSearch","ImageSearch","WebReader","WebFetch","Browser"])
+    assert(saved.tools.includes(tool));
+  assert(saved.source_agent==="general" && saved.tools.includes("TaskCreate"));
   assert(saved.tools.includes("sheet_rows") && !saved.tools.includes("report"));
   assert.equal(saved.tool_options.timezone, "UTC");
   assert.equal(saved.tool_options.row_limit, 5);

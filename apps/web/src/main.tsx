@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MarkdownReply } from "./MarkdownReply";
 import {
-  ConfigProvider,
+  ConfigProvider, Modal,
   theme as antTheme,
   Button,
   Input,
@@ -25,7 +25,7 @@ import {
   LogoutOutlined,
   FileExcelOutlined,
   HistoryOutlined,
-  BarChartOutlined,
+  SearchOutlined,
   RightOutlined,
   ProductFilled,
   RobotOutlined,
@@ -45,6 +45,7 @@ import { api, Data, download, stream } from "./network";
 import { Studio } from "./Studio";
 import "./style.css";
 import "./console.css";
+import "./design.css";
 const states: Record<string, string> = {
   running: "执行中",
   queued: "排队中",
@@ -60,6 +61,8 @@ const events: Record<string, string> = {
   "task.created": "已创建任务",
   "turn.queued": "已加入队列",
   "task.started": "开始执行",
+  "agent.started": "参与执行",
+  "agent.verified": "验收通过",
   "tool.started": "调用工具",
   "tool.completed": "工具完成",
   "artifact.created": "生成文件",
@@ -101,6 +104,7 @@ function App() {
   const [flow, workflow] = useState("");
   const [criteria, setCriteria] = useState<Data>({});
   const [pending, busy] = useState(false);
+  const [libraryOpen, toggleLibrary] = useState(false);
   const [search, filter] = useState("");
   const upload = useRef<HTMLInputElement>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -138,6 +142,7 @@ function App() {
     focus(tid || b.at(-1)?.task_id || "");
   }
   function open(s = "") {
+    toggleLibrary(false);
     current.current = s;
     select(s);
     focus("");
@@ -194,7 +199,7 @@ function App() {
     try {
       const text =
         msg.trim() ||
-        (criteriaNeeded ? "确认" : file ? "分析表格并生成报告" : "");
+        (criteriaNeeded ? "确认" : file ? isVoice ? "请回复语音" : "分析表格并生成报告" : "");
       if (!text) return;
       let s = sid;
       if (!s) {
@@ -205,7 +210,8 @@ function App() {
             workflow_id: flow || null,
           })
         ).session_id;
-        current.current = s;
+        toggleLibrary(false);
+    current.current = s;
         select(s);
         list(await api("sessions"));
       }
@@ -264,16 +270,24 @@ function App() {
   );
   const active = sessions.find((s) => s.session_id === sid);
   const status = task?.status;
-  const model = catalog?.agents.find(
+  const selectedAgent = catalog?.agents.find(
     (a: Data) => a.id === (active?.agent_id || agent),
-  )?.model;
+  );
+  const model=selectedAgent?.model;
+  const isVoice=selectedAgent?.mode==="realtime";
   return (
     <ConfigProvider button={{autoInsertSpace:false}}
       locale={zhCN}
       theme={{
         algorithm: dark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
         token: {
-          colorPrimary: "#1769e0",
+          colorPrimary: dark ? "#998aff" : "#5945e8",
+          colorBgContainer: dark ? "#1d2030" : "#ffffff",
+          colorText: dark ? "#eceefa" : "#20233c",
+          colorBorder: dark ? "#393d52" : "#dfe2ed",
+          colorBorderSecondary: dark ? "#303448" : "#e9ebf3",
+          controlHeight: 36,
+          borderRadiusLG: 15,
           borderRadius: 8,
           fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif",
         },
@@ -313,10 +327,11 @@ function App() {
           <div className="shell">
             <header>
               {logo}
-              <nav>
+              <nav aria-label="功能菜单">
                 {pages.map((name, i) => (
                   <Button
                     type="text"
+                    aria-current={page === i ? "page" : undefined}
                     className={page === i ? "selected" : ""}
                     key={name}
                     icon={
@@ -339,7 +354,7 @@ function App() {
               <div style={{ flex: 1 }} />
               <Button
                 type="text"
-                title="切换主题"
+                aria-label="切换主题" title="切换主题"
                 icon={dark ? <SunOutlined aria-hidden="true" /> : <MoonOutlined aria-hidden="true" />}
                 onClick={() => {
                   localStorage.theme = dark ? "light" : "dark";
@@ -347,7 +362,7 @@ function App() {
                 }}
               />
               <Button
-                title="退出"
+                aria-label="退出" title="退出"
                 type="text"
                 icon={<LogoutOutlined aria-hidden="true" />}
                 onClick={() => {
@@ -365,17 +380,12 @@ function App() {
                 { catalog, refresh, fail: failWith },
               )
             ) : (
-              <main className="desk">
-                <aside className="library">
-                  <Button
-                    type="primary"
-                    icon={<PlusOutlined aria-hidden="true" />}
-                    onClick={() => open()}
-                  >
-                    新建会话
-                  </Button>
+              <main className={task ? "desk" : "desk idle"}>
+                <Modal title="历史与文件" open={libraryOpen} onCancel={()=>toggleLibrary(false)} footer={null} closeIcon={false} destroyOnHidden>
+                  <Button onClick={()=>toggleLibrary(false)}>收起列表</Button>
+                  <div className="history-pane">
                   <Input
-                    placeholder="搜索会话"
+                    prefix={<SearchOutlined />} allowClear placeholder="搜索会话"
                     value={search}
                     onChange={({ target: d }) => filter(d.value)}
                   />
@@ -405,7 +415,7 @@ function App() {
                         className="row"
                         disabled={waiting}
                         title={f.name}
-                        onClick={() => attach(f.file_id)}
+                        onClick={() => { attach(f.file_id); toggleLibrary(false); }}
                       >
                         {f.name}
                       </button>
@@ -418,9 +428,14 @@ function App() {
                     </div>
                   ))}
                   {!files.length && <small>上传后可以在其他任务复用</small>}
-                </aside>
+                  </div>
+                </Modal>
                 <section className="chat">
                   <div className="toolbar">
+                    <Button type="primary" icon={<PlusOutlined aria-hidden="true"/>} onClick={()=>open()}>新建会话</Button>
+                    <Button type="text" icon={<HistoryOutlined aria-hidden="true"/>} onClick={()=>toggleLibrary(true)}>历史与文件</Button>
+                    <span className="toolbar-space"/>
+                    <RobotOutlined aria-hidden="true" />
                     <select
                       aria-label="智能体"
                       disabled={!!sid}
@@ -433,6 +448,7 @@ function App() {
                         </option>
                       ))}
                     </select>
+                    <ApartmentOutlined aria-hidden="true" />
                     <select
                       aria-label="工作流"
                       disabled={!!sid}
@@ -462,9 +478,7 @@ function App() {
                   <div className="conversation">
                     {!turns.length ? (
                       <div className="welcome">
-                        <div className="heroIcon">
-                          <BarChartOutlined aria-hidden="true" />
-                        </div>
+                        <div className="illustration" aria-hidden="true" />
                         <h1>
                           {model === "local"
                             ? "今天想分析什么？"
@@ -473,30 +487,38 @@ function App() {
                         <p>
                           {model === "local"
                             ? "上传一份 Excel 或 CSV，确认统计口径后获取分析报告。"
-                            : "输入业务目标，或选择一个已发布的流程。"}
+                            : isVoice ? "输入文字或上传单声道 24 kHz PCM16 WAV，接收语音回复。" : "输入业务目标，或选择一个已发布的流程。"}
                         </p>
-                        {model === "local" && (
-                          <button
-                            className="example"
-                            onClick={() => upload.current?.click()}
-                          >
+                        <div className="shortcuts">
+                          <button className="example" disabled={pending} onClick={() => upload.current?.click()}>
                             <FileExcelOutlined aria-hidden="true" />
-                            <span>
-                              <b>上传表格并分析</b>
-                              <small>
-                                按字段分组汇总，生成图表和 Excel 文件
-                              </small>
-                            </span>
+                            <span><b>{model === "local" ? "上传表格并分析" : "添加参考文件"}</b><small>{model === "local" ? "生成图表与汇总报告" : "结合文件内容提问"}</small></span>
                             <RightOutlined aria-hidden="true" />
                           </button>
-                        )}
+                          <button className="example" onClick={() => go(1)}>
+                            <RobotOutlined aria-hidden="true" />
+                            <span><b>配置智能体</b><small>设置提示词与工具</small></span>
+                            <RightOutlined aria-hidden="true" />
+                          </button>
+                          <button className="example" onClick={() => go(3)}>
+                            <ApartmentOutlined aria-hidden="true" />
+                            <span><b>编排工作流</b><small>连接节点与审批步骤</small></span>
+                            <RightOutlined aria-hidden="true" />
+                          </button>
+                        </div>
+                        {sessions.length > 0 && <section className="recent">
+                          <div className="between"><h4><HistoryOutlined/> 最近会话</h4><Button type="link" onClick={()=>toggleLibrary(true)}>查看全部</Button></div>
+                          {sessions.slice(0,3).map(s=><button className="row" key={s.session_id} onClick={()=>open(s.session_id)}>
+                            <MessageOutlined aria-hidden="true"/><span>{s.title}</span><RightOutlined aria-hidden="true"/>
+                          </button>)}
+                        </section>}
                       </div>
                     ) : (
                       turns.map((t) => (
                         <div key={t.turn_id}>
                           <div className="bubble">{t.message}</div>
                           <div className="reply">
-                            <strong>Agent Lab</strong>
+                            <strong><ProductFilled aria-hidden="true" /> Agent Lab</strong>
                             <div>
                               {t.output?.text ? (
                                 <MarkdownReply text={t.output.text} />
@@ -508,6 +530,17 @@ function App() {
                                 <Spin size="small" />
                               )}
                             </div>
+                            {t.output?.sources?.length > 0 && (
+                              <details className="web-sources">
+                                <summary>本任务检索来源 · {t.output.sources.length}</summary>
+                                {t.output.sources.map((s:Data) => (
+                                  <a href={s.url} key={s.url} target="_blank" rel="noopener noreferrer">
+                                    <Tag>{s.source}</Tag>{s.title}
+                                    <small>{s.url}</small>
+                                  </a>
+                                ))}
+                              </details>
+                            )}
                             {t.output?.artifacts?.map((a: Data) => (
                               <Button
                                 key={a.artifact_id}
@@ -584,7 +617,7 @@ function App() {
                         ref={upload}
                         type="file"
                         accept={
-                          model === "local"
+                          isVoice ? ".wav" : model === "local"
                             ? ".csv,.xlsx"
                             : ".csv,.xlsx,.txt,.md,.json,.log,.tsv,.xml,.yaml,.yml,.py,.sh,.sql,.html,.js,.css"
                         }

@@ -171,7 +171,19 @@ function useForm(start: Data) {
   );
   return { f, set, patch, text, select, number, toggle };
 }
+const modes = [
+  ["react","通用智能体","Agent · ReAct","按需调用工具，处理问答与日常工作。"],
+  ["goal","目标驱动","GoalPipeline","执行后独立验收，未通过时携带反馈再次尝试。"],
+  ["team","团队协作","TeamPipeline","负责人按需分派工作，成员独立分析，再汇总答复。"],
+  ["a2a","远程智能体","A2AAgent","仅发送当前消息给管理员登记的远程服务。"],
+  ["realtime","语音智能体","RealtimeAgent","每轮接收文字或单声道 24 kHz PCM16 WAV，返回语音和转写。"],
+]
 const blank = {
+  mode:"react",
+  criteria:"",
+  attempts:3,
+  remote:"",
+  members:[] as string[],
   name: "",
   prompt: "",
   tools: [],
@@ -217,8 +229,11 @@ function AgentEditor({
   async function save(published: boolean) {
     const cfg = await api("config/agents", {
       ...f,
+      source_agent: f.series ? "" : initial.id || "",
       published,
       tools: f.model === "local" ? ["inspect", "report"] : f.tools,
+      ...(external?{tools:[],skills:[],bindings:[],model:"default",output_format:"markdown"}:{}),
+      remote:f.mode==="a2a"?f.remote:"",
     });
     set({ ...blank, ...cfg });
     note(published ? "已发布，新会话可以使用此版本。" : "已保存草稿");
@@ -266,6 +281,8 @@ function AgentEditor({
     });
     await poll(a.task_id);
   }
+  const external=["a2a","realtime"].includes(f.mode)
+  const unavailable=(f.mode==="a2a"&&!c.remotes?.includes(f.remote))||(f.mode==="realtime"&&!c.voice_model)
   const panes = [
     {
       key: "basic",
@@ -273,6 +290,24 @@ function AgentEditor({
       children: (
         <>
           {text("name", "名称")}
+          {f.model==="local" ? <Alert type="info" title="本地表格流程" description="在模型与指令中选择语言模型后可切换 AgentScope 执行方式。"/> :
+          <Field label="执行方式">
+            <div className="runtime-choices">
+              {modes.map(([key,name,sdk])=><button type="button" key={key} aria-pressed={f.mode===key} onClick={()=>patch({mode:key})}><b>{name}</b><small>{sdk}</small></button>)}
+            </div>
+            <small>{modes.find(m=>m[0]===f.mode)?.[3]}</small>
+          </Field>}
+          {f.mode==="goal" && <>
+            {text("criteria","验收标准",4,"例如必须列出 20 条带出处的结果，只有计划或缺少条目时不得通过。")}
+            {number("attempts","最多执行与验收轮数",1,6)}
+          </>}
+          {f.mode==="team" && <Field label="成员职责" hint="成员使用同一模型，仅负责人可使用授权工具。每个成员单独描述，最多 6 人。">
+            {f.members.map((role:string,i:number)=><div className="between" key={i}><Input.TextArea aria-label={"成员 "+(i+1)} rows={2} maxLength={600} value={role} onChange={e=>patch({members:f.members.map((v:string,j:number)=>i===j?e.target.value:v)})}/><Button onClick={()=>patch({members:f.members.filter((_:string,j:number)=>j!==i)})}>移除</Button></div>)}
+            <Button disabled={f.members.length>=6} onClick={()=>patch({members:[...f.members,""]})}>添加成员</Button>
+          </Field>}
+          {f.mode==="a2a" && select("remote","远程服务",options(c.remotes||[]))}
+          {f.mode==="realtime" && <p>OpenAI Realtime · {c.voice_model || "未配置"}</p>}
+          {external && <Alert type={unavailable?"warning":"info"} title={unavailable?(f.mode==="a2a"?"请在 .env 登记 LAB_A2A 服务，可先保存草稿":"请配置 LAB_VOICE_MODEL 和 LAB_VOICE_KEY，可先保存草稿"):"独立服务"} description="保存后将清除本地工具、技能、连接器和 JSON 输出设置。"/>}
           {text("description", "用途", 3)}
           {text("manager", "负责人")}
           {text("avatar", "头像文字")}
@@ -291,9 +326,9 @@ function AgentEditor({
       label: "模型与指令",
       children: (
         <>
-          {select("model", "模型", entries(c.models))}
+          {!external && select("model", "模型", entries(f.mode==="react"?c.models:c.models.filter((m:Data)=>m.id!=="local")))}
           {text("prompt", "系统提示词", 10)}
-          {select("skills", "技能", entries(c.skills), true)}
+          {!external && select("skills", "技能", entries(c.skills), true)}
         </>
       ),
     },
@@ -392,7 +427,7 @@ function AgentEditor({
         </Space>
         <Space wrap>
           <Action run={() => save(false)}>保存草稿</Action>
-          <Action primary disabled={!f.name.trim()} run={() => save(true)}>
+          <Action primary disabled={!f.name.trim()||unavailable} run={() => save(true)}>
             发布版本
           </Action>
         </Space>
@@ -403,7 +438,7 @@ function AgentEditor({
           <Tabs
             activeKey={tab}
             onChange={change}
-            items={panes.map((p) => ({
+            items={panes.filter(p=>!external||!["tools","connections","io",...(f.mode==="a2a"?["model"]:[])].includes(p.key)).map((p) => ({
               ...p,
               children: <div className="form-stack">{p.children}</div>,
             }))}
@@ -422,7 +457,7 @@ function AgentEditor({
               aria-label="试运行附件"
               onChange={(e) => attach(e.target.files?.[0])}
             />
-            <Action disabled={!f.name} primary run={debug}>
+            <Action disabled={!f.name||unavailable} primary run={debug}>
               保存草稿并试运行
             </Action>
             {out && (
@@ -491,7 +526,7 @@ export function Agents(props: Props) {
       <AgentEditor {...props} initial={edit} close={() => open(undefined)} />
     );
   const rows = [
-    ...c.agents.filter((x: Data) => !x.series),
+    ...c.agents.filter((x: Data) => !x.series && !c.directories?.some((d: Data) => d.source_agent === x.id)),
     ...(c.directories || []).map((d: Data) => {
       const version = c.versions.filter(
         (x: Data) => x.series === d.directory_id,
@@ -545,20 +580,21 @@ export function Agents(props: Props) {
             key={a.id}
             title={
               <Space>
-                <Avatar shape="square" style={{ background: "#2466d6" }}>
+                <Avatar shape="square" size={40}>
                   {a.avatar || <RobotOutlined />}
                 </Avatar>
                 {a.name}
               </Space>
             }
             extra={
-              <Tag color={a.state === "已停用" ? "default" : "blue"}>
+              <Tag color={a.state === "已停用" ? "default" : a.state === "草稿" ? "gold" : "green"}>
                 {a.state || "已发布"}
               </Tag>
             }
           >
             <p>{a.description || a.prompt || "尚未填写介绍"}</p>
             <div className="chips">
+              <Tag>{a.model==="local"?"表格流程":modes.find(m=>m[0]===(a.mode||"react"))?.[1]}</Tag>
               {a.tags?.map((x: string) => (
                 <Tag key={x}>{x}</Tag>
               ))}
@@ -586,6 +622,7 @@ export function Agents(props: Props) {
                       name: a.name + " 副本",
                       id: "",
                       series: "",
+                      source_agent: "",
                       published: false,
                     })
                   }
@@ -606,7 +643,7 @@ export function Resources({ catalog: c, refresh }: Props) {
     <div className="page">
       {title(
         "能力中心",
-        "模型共享已配置的服务端地址。技能可绑定给多个智能体。",
+        "管理模型、指令技能与 AgentScope 可用工具。",
       )}
       <Tabs
         activeKey={kind}
@@ -617,9 +654,11 @@ export function Resources({ catalog: c, refresh }: Props) {
         items={[
           { key: "models", label: "模型管理" },
           { key: "skills", label: "技能管理" },
+          { key: "native", label: "AgentScope 工具" },
+          { key: "network", label: "网络工具" },
         ]}
       />
-      <div className="editor-grid">
+      {(kind==="native" || kind==="network") ? <div className="cards">{c.tool_details.filter((t:Data)=>t[kind]).map((t:Data)=><Card key={t.id} title={t.name} extra={<Tag>{t.category}</Tag>}><code>{t.id}</code><p>{t.description}</p></Card>)}</div> : <div className="editor-grid">
         <div className="form-stack">
           {c[kind].map((r: Data) => (
             <Card
@@ -650,7 +689,7 @@ export function Resources({ catalog: c, refresh }: Props) {
             </Action>
           </div>
         </Card>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -1042,7 +1081,7 @@ export function Platform({ catalog: c, fail }: Props) {
             "智能体版本",
             entries([
               ...c.agents,
-              ...c.versions.filter((a: Data) => a.published),
+              ...c.versions.filter((a: Data) => a.published && a.series && c.agents.some((x: Data) => x.series === a.series && x.version_id !== a.id)).map((a: Data) => ({...a,name:a.name+" · 历史版本 v"+a.version})),
             ]),
           )}
           {svc.select("workflow_id", "流程版本", [

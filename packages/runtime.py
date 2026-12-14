@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import AsyncIterator, Callable, Protocol
 
 
@@ -12,6 +12,8 @@ class Request:
     sheet: dict | None = None
     summarize: Callable[[str, str], str] | None = None
     functions: tuple[Callable, ...] = ()
+    inputs: dict[str, bytes] = field(default_factory=dict)
+    outputs: list[tuple[str, bytes]] = field(default_factory=list)
 
 
 class Runtime(Protocol):

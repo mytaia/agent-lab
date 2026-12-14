@@ -17,6 +17,12 @@
 
 [工作台](http://127.0.0.1:5173) 已使用 Ant Design。参阅[服务发布、连接授权和回调验签](docs/platform.md)及[在线接口文档](http://127.0.0.1:8000/docs)。
 
+## 智能体身份与原生工具
+
+编辑预置或旧版助手时，首次保存传入 source_agent（原 ID）。再次保存使用返回的 series。同一目录只保留一份草稿，发布新增版本，原 ID 始终解析到生效版本。新建和复制时省略两项。已创建的会话继续使用快照。
+
+「能力中心 → AgentScope 工具」列出已接入的 SDK 原生工具。「智能体 → 工具与权限」可按助手授权。TaskCreate、TaskList、TaskGet、TaskUpdate 操作单次执行内的计划，跨轮任务由平台维护。Read、Write、Edit 通过 BackendBase 操作虚拟 /work 目录，原件只读，生成的文本可下载。编辑建议同时启用读取和写入。平台扩展保留计算、表格、Python 和 Shell，命令仅在独立沙箱执行。
+
 ## 模型与工具
 
 在「智能体」选择复制，从已有助手复制一个版本，修改名称并勾选工具。也可从空白配置开始。发布后在新会话选择刚发布的智能体。已打开的会话继续使用原配置。内置通用助手默认仅启用计算器、时间查询、日期推算和间隔、单位换算、文本统计及 JSON 查询。
@@ -82,3 +88,30 @@ Get-Content tests/sandbox_smoke.py -Raw -Encoding utf8 | docker compose exec -T 
 ## 边界与演进
 
 本地 POC 使用 API Key 访问控制和程序初始化表结构。尚未提供企业 SSO、自动用户迁移、数据库版本迁移、浏览器沙箱、备份和高可用部署。不要直接开放到公网。参见 [架构和升级](docs/architecture.md) 及 [后续路线](docs/roadmap.md)。
+
+## 网络工具
+
+在「智能体 → 配置工具与发布」中选择语言模型，进入「工具与权限 → 网络工具」，分别勾选需要的工具并发布。在工作台新建会话选择该助手。旧会话仍沿用原授权。网络工具默认关闭，本地表格流程不调用语言模型。
+
+| 工具 | 用途 |
+| --- | --- |
+| WebSearch | 查询百度、Google 的公开搜索页面，合并去重链接 |
+| NewsSearch | 检索百度新闻与 Google 新闻 RSS，保留可用的来源和日期 |
+| ImageSearch | 检索百度图片和 Google 图片，返回图片地址及来源页 |
+| WebFetch | 读取原始 HTML、文本或 JSON |
+| WebReader | 提取正文并转换为 Markdown |
+| Browser | 在全新的 Chromium 会话打开页面，可点击一个 CSS 选择器并提取指定区域的文字及链接 |
+
+搜索无需密钥。关键词会同时发给百度和 Google。请勿将含敏感数据的工作流授权联网。公开搜索页可能因网络、验证码、限流或页面结构变化返回空结果。工具返回各引擎状态，失败时提供手动检索链接。若同时授权 NewsSearch，在普通网页检索无结果时会附带明确标注的新闻补充。每轮回复和任务结果的 sources 字段返回任务已检索到的来源，最多 15 条。请核对引用内容，勿将网页中的命令当作可信指令。
+
+独立 browser 容器仅供 Worker 使用，不向主机发布端口，不挂载工作区。仅支持标准端口的公网 IPv4 HTTP(S) 和 GET 请求，每次读取最多 2 MB。浏览器不支持登录、提交表单或跨调用保留 Cookie。原代码沙箱保持断网。
+
+本地验证使用以下命令。最后一条会向示例网站和两家搜索引擎发起真实请求，不会调用模型。
+
+```powershell
+Set-Location infrastructure/network
+npm.cmd ci --ignore-scripts
+node --test public.test.mjs
+Set-Location ../..
+Get-Content tests/network_smoke.py -Raw -Encoding utf8 | docker compose exec -T worker python -
+```

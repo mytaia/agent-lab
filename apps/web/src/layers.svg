@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 130" fill="none">
+ <defs>
+  <linearGradient id="a" x2="1" y2=".55"><stop stop-color="#b2adff"/><stop offset=".55" stop-color="#7459ff"/><stop offset="1" stop-color="#4935d8"/></linearGradient>
+  <linearGradient id="b" x2=".6" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#cdc9ff"/></linearGradient>
+  <path id="plate" d="M79 43Q71 38 80 33L121 12Q130 7 139 12L180 33Q189 38 181 43L139 65Q130 70 121 65Z"/>
+  <path id="star" d="M0 -12 Q1 -1 11 0 Q1 1 0 12 Q-1 1 -11 0 Q-1 -1 0 -12"/>
+ </defs>
+ <g stroke="#9489e6" opacity=".35" stroke-dasharray="3 4"><path d="M12 74L130 18L248 74M24 47L130 103L236 47M47 104L130 62L213 104"/></g>
+ <use href="#plate" y="52" fill="#9982ff" opacity=".19"/>
+ <use href="#plate" y="41" fill="#4831c2"/>
+ <use href="#plate" y="36" fill="url(#a)"/>
+ <use href="#plate" y="23" fill="#9d94ff"/>
+ <use href="#plate" y="19" fill="url(#b)" stroke="white"/>
+ <use href="#plate" y="5" fill="#5842db"/>
+ <use href="#plate" fill="url(#a)" stroke="#c8bbff"/>
+ <use href="#star" transform="translate(130 38) scale(1.95 1.35)" fill="white"/>
+ <use href="#star" transform="translate(198 25)" fill="#8978ff"/>
+ <use href="#star" transform="translate(57 62) scale(.7)" fill="#36c2bb"/>
+ <circle cx="207" cy="87" r="4" fill="#ffba65"/><circle cx="70" cy="20" r="3" fill="#ae9bff"/>
+</svg>

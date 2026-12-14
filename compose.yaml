@@ -5,6 +5,8 @@ x-service: &service
     DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?set password}@postgres18:5432/agent_platform
     REDIS_URL: redis://redis:6379/0
     MODEL_NAME: ${MODEL_NAME:-}
+    LAB_A2A: ${LAB_A2A:-}
+    LAB_VOICE_MODEL: ${LAB_VOICE_MODEL:-}
     MCP_ENABLED: ${MCP_ENABLED:-false}
     LAB_ORIGINS: ${LAB_ORIGINS:-}
     LAB_CREDENTIALS: ${LAB_CREDENTIALS:-}
@@ -15,6 +17,19 @@ x-service: &service
       condition: service_healthy
   networks: [default, database]
 services:
+  browser:
+    build: ./infrastructure/network
+    restart: unless-stopped
+    networks: [browse]
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 192
+    tmpfs:
+      - /tmp:size=256m,mode=1777
   sandbox:
     build: ./infrastructure/sandbox
     restart: unless-stopped
@@ -55,6 +70,8 @@ services:
     ports: ["127.0.0.1:8000:8000"]
   worker:
     <<: *service
+    networks: [default, database, browse]
+    depends_on: [redis, browser]
     volumes:
       - workspace:/workspace
       - sandbox_ipc:/ipc:ro
@@ -65,6 +82,7 @@ services:
     command: python -m apps.worker.main
     environment:
       <<: *env
+      LAB_VOICE_KEY: ${LAB_VOICE_KEY:-}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
       MODEL_BASE_URL: ${MODEL_BASE_URL:-https://api.openai.com/v1}
       MCP_URL: ${MCP_URL:-}
@@ -73,6 +91,7 @@ services:
     depends_on: [api]
     ports: ["127.0.0.1:5173:5173"]
 networks:
+  browse: {}
   database:
     external: true
     name: agent-lab-db

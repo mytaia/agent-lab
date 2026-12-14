@@ -78,13 +78,16 @@ def finish(s, t, r, turn, status, text):
         d.update(
             progress=100,
             result=dict(
-                summary=text, data=d.get("_stats", {}), artifacts=d["artifacts"]
+                summary=text,
+                data=d.get("_stats", {}),
+                artifacts=d["artifacts"],
+                sources=d.get("_sources", []),
             ),
         )
     r.data.update(status=status, finished=time.time())
     turn.data.update(
         status="failed" if status == "failed" else "completed",
-        output=dict(text=text, artifacts=d["artifacts"]),
+        output=dict(text=text, artifacts=d["artifacts"], sources=d.get("_sources", [])),
     )
     event(s, t, "turn." + turn.data["status"], text=text)
     event(s, t, "task." + status)
@@ -105,7 +108,7 @@ async def ask(job, runtime: Runtime, req):
             else:
                 with db() as s:
                     t, _, _ = active(s, job)
-                    if name.startswith("tool."):
+                    if name.startswith(("tool.", "agent.")):
                         event(s, t, name, tool=value)
                     else:
                         event(s, t, name, text=value)
@@ -260,7 +263,11 @@ def process(job, runtime=None):
                             else None
                         )
                         inputs = {}
-                        if "read_file" in cfg["_agent"]["tools"]:
+                        if cfg["_agent"].get("mode") == "realtime" and f:
+                            if not f.data["name"].lower().endswith(".wav"):
+                                raise Invalid("语音助手只接受 WAV 文件或文字")
+                            inputs[f.data["name"]] = path(f).read_bytes()
+                        if {"read_file", "Read"} & set(cfg["_agent"]["tools"]):
                             if f:
                                 inputs[f.data["name"]] = path(f).read_bytes()
                             with db() as s:
@@ -302,6 +309,7 @@ def process(job, runtime=None):
                             ] + files
                             return stats["summary"]
 
+                        sources = {item["url"]: item for item in d.get("_sources", [])}
                         req = Request(
                             {
                                 **cfg["_agent"],
@@ -333,12 +341,16 @@ def process(job, runtime=None):
                             sheet,
                             summarize if sheet and sheet["numeric"] else None,
                             tuple(
-                                functions(cfg["_agent"], data, outputs)
+                                functions(cfg["_agent"], data, outputs, sources)
                                 + file_functions(cfg["_agent"], inputs, outputs)
                                 + bound_tools(issuer, cfg["_agent"].get("bindings", []))
                             ),
+                            inputs=inputs,
+                            outputs=outputs,
                         )
                         updates["_answer"] = asyncio.run(ask(job, runtime, req))
+                        if sources:
+                            updates["_sources"] = list(sources.values())
                         if cfg["_agent"].get("output_format") == "json":
                             result = json.loads(updates["_answer"])
                             if not isinstance(result, dict):

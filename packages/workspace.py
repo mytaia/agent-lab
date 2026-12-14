@@ -23,7 +23,7 @@ TEXT = {
     ".js",
     ".css",
 }
-EXPORT = TEXT | {".xlsx", ".pdf", ".png", ".jpg", ".zip"}
+EXPORT = TEXT | {".wav", ".xlsx", ".pdf", ".png", ".jpg", ".zip"}
 
 
 def allowed(name):
