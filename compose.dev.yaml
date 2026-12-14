@@ -1,0 +1,19 @@
+services:
+  api:
+    command: uvicorn apps.api.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./apps/api:/lab/apps/api:ro
+      - ./packages:/lab/packages:ro
+  worker:
+    command: watchfiles --filter python "python -m apps.worker.main" /lab
+    volumes:
+      - ./apps/worker:/lab/apps/worker:ro
+      - ./packages:/lab/packages:ro
+  web:
+    build:
+      target: dev
+    environment:
+      API_TARGET: http://api:8000
+    volumes:
+      - ./apps/web/src:/web/src:ro
+      - ./apps/web/index.html:/web/index.html:ro

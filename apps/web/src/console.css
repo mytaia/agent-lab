@@ -1,0 +1,231 @@
+.light,
+.dark {
+  --blue: #1968dd;
+  --wash: #eaf2ff;
+  --bg: #f4f6fa;
+}
+.dark {
+  --blue: #79adff;
+  --wash: #172f50;
+  --bg: #11151b;
+}
+header {
+  box-shadow: 0 1px 4px #18253909;
+  gap: 10px;
+  padding: 13px 22px;
+  z-index: 2;
+}
+header .brand {
+  min-width: 165px;
+  letter-spacing: -0.7px;
+}
+nav {
+  gap: 4px;
+  overflow: auto;
+}
+nav .selected {
+  color: var(--blue) !important;
+  background: var(--wash) !important;
+}
+.logo {
+  background: #1769e0;
+  border-radius: 10px;
+}
+select {
+  color: var(--ink);
+  background: var(--card);
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  padding: 5px 8px;
+  min-height: 32px;
+  outline-color: var(--blue);
+}
+select:disabled {
+  opacity: 0.8;
+}
+.page {
+  overflow: auto;
+  flex: 1;
+  padding: 24px clamp(18px, 3.5vw, 64px) 60px;
+}
+.section-title {
+  margin: 0 0 20px;
+  flex-wrap: wrap;
+}
+.section-title h2 {
+  font-size: 23px;
+  letter-spacing: -0.5px;
+  line-height: 34px;
+  margin: 0;
+  font-weight: 650;
+}
+.section-title p {
+  margin-top: 5px;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+}
+.cards .ant-card-body {
+  padding: 18px 22px;
+}
+.cards p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.cards .ant-card {
+  transition: box-shadow 0.18s;
+}
+.cards .ant-card:hover {
+  box-shadow: 0 5px 22px #0d316411;
+}
+.chips {
+  margin: 8px 0;
+}
+.line {
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.filters .ant-input-affix-wrapper {
+  max-width: 350px;
+}
+.editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.editor-grid > .ant-card,
+.editor-grid > div {
+  min-width: 0;
+}
+.field,
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.field {
+  gap: 6px;
+  font-weight: 500;
+}
+.field input,
+.field textarea {
+  font-weight: 400;
+}
+.field .ant-select,
+.field .ant-input-number {
+  width: 100%;
+}
+.field small {
+  font-weight: 400;
+}
+.form-stack > .ant-btn {
+  align-self: start;
+}
+.form-stack pre,
+.page pre,
+.canvas pre,
+.timeline pre,
+.ant-modal pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 350px;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+summary {
+  cursor: pointer;
+  color: var(--blue);
+  margin: 7px 0;
+}
+.parameters {
+  margin: 0 16px;
+}
+.canvas {
+  grid-template-columns: 165px minmax(0, 1fr) 300px;
+}
+.canvas aside {
+  padding: 16px;
+}
+.canvas .react-flow {
+  min-width: 0;
+}
+.node {
+  overflow-wrap: anywhere;
+}
+.node small {
+  max-height: 42px;
+  overflow: hidden;
+}
+.inspector .ant-tag {
+  margin-inline: 0;
+}
+.composer textarea.ant-input {
+  border: none;
+  background: transparent;
+  width: 100%;
+  box-shadow: none;
+  resize: none;
+}
+.ant-btn {
+  box-shadow: none;
+}
+.library .ant-input,
+.composer .ant-input {
+  font-size: 14px;
+}
+.page .ant-card-head-title .ant-avatar {
+  flex-shrink: 0;
+}
+.login form {
+  border-radius: 18px;
+}
+@media (max-width: 1100px) {
+  header {
+    flex-wrap: wrap;
+  }
+  nav {
+    order: 4;
+    width: 100%;
+  }
+  .canvas {
+    grid-template-columns: 140px minmax(0, 1fr) 240px;
+  }
+}
+@media (max-width: 850px) {
+  .editor-grid {
+    grid-template-columns: 1fr;
+  }
+  .page {
+    padding: 16px;
+  }
+  .canvas aside > .field {
+    width: 100%;
+  }
+  .ant-tabs-content {
+    min-width: 0;
+  }
+  .filters {
+    flex-wrap: wrap;
+  }
+  .filters > .ant-select {
+    max-width: 100%;
+  }
+}

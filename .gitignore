@@ -1,0 +1,11 @@
+.env
+.venv*/
+__pycache__/
+*.pyc
+node_modules/
+dist/
+.local/
+*.db
+output/
+.pytest_cache/
+.playwright-cli/

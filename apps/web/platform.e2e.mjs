@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import {chromium} from "playwright";
+if(!process.env.LAB_WEB_TEST_URL) throw new Error("Run tests/browser.py with a temporary DB");
+const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||"chrome"});
+const page=await browser.newPage({viewport:{width:1440,height:900}});
+const errors=[]
+page.on("pageerror",e=>errors.push(e.message))
+page.setDefaultTimeout(6500)
+const button=name=>page.getByRole("button",{name,exact:true})
+const tab=name=>page.getByRole("tab",{name,exact:true})
+try{
+ await page.goto(process.env.LAB_WEB_TEST_URL)
+ await page.getByLabel("访问密钥").fill(process.env.LAB_WEB_TEST_KEY)
+ await button("进入工作台").click()
+ await button("智能体").click()
+ await button("新建智能体").click()
+ await page.getByLabel("名称",{exact:true}).fill("周报专员")
+ await button("保存草稿").click()
+ await page.getByText("已保存草稿").waitFor()
+ await button("发布版本").click()
+ await page.getByText(/已发布，新会话/).waitFor()
+ await tab("版本与运行").click()
+ await page.screenshot({path:"../../output/playwright/agent-editor.png"})
+ await button("返回").click()
+ await page.getByText("周报专员").first().waitFor()
+ await button("连接器").click()
+ await page.getByText("新建连接").waitFor()
+ await button("开放平台").click()
+ await page.getByLabel("服务名").fill("周报 API")
+ await button("发布服务").click()
+ await page.getByText("周报 API",{exact:true}).waitFor()
+ await tab("应用管理").click()
+ await page.getByLabel("应用名称").fill("示例 CRM")
+ await button("保存应用").click()
+ await page.getByText("应用密钥仅显示一次").waitFor()
+ await page.keyboard.press("Escape")
+ await button("市场").click()
+ await tab("提交上架").click()
+ await page.getByText("提交企业模板").waitFor()
+ await page.setViewportSize({width:390,height:844})
+ await button("智能体").click()
+ await button("新建智能体").waitFor()
+ assert.deepEqual(errors,[])
+ console.log("PASS agent drafts, publish, connections, service & application, marketplace, mobile navigation")
+} finally {await browser.close()}

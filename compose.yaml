@@ -1,0 +1,82 @@
+name: agent-lab
+x-service: &service
+  restart: unless-stopped
+  environment: &env
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?set password}@postgres18:5432/agent_platform
+    REDIS_URL: redis://redis:6379/0
+    MODEL_NAME: ${MODEL_NAME:-}
+    MCP_ENABLED: ${MCP_ENABLED:-false}
+    LAB_ORIGINS: ${LAB_ORIGINS:-}
+    LAB_CREDENTIALS: ${LAB_CREDENTIALS:-}
+  volumes:
+    - workspace:/workspace
+  depends_on:
+    redis:
+      condition: service_healthy
+  networks: [default, database]
+services:
+  sandbox:
+    build: ./infrastructure/sandbox
+    restart: unless-stopped
+    network_mode: none
+    ipc: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, KILL, CHOWN, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 1
+    pids_limit: 32
+    tmpfs:
+      - /tmp:size=32m,mode=700,nosuid,nodev,noexec
+    volumes:
+      - sandbox_ipc:/ipc
+  redis:
+    image: redis:8-alpine
+    command: redis-server --appendonly yes
+    volumes: [cache:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 8
+  api:
+    <<: *service
+    build:
+      context: .
+      dockerfile: infrastructure/Dockerfile
+      args: {SERVICE: api}
+    environment:
+      <<: *env
+      LAB_API_KEYS: ${LAB_API_KEYS:?configure API keys}
+      LAB_IDENTITIES: ${LAB_IDENTITIES:-}
+    command: uvicorn apps.api.main:app --host 0.0.0.0 --port 8000
+    ports: ["127.0.0.1:8000:8000"]
+  worker:
+    <<: *service
+    volumes:
+      - workspace:/workspace
+      - sandbox_ipc:/ipc:ro
+    build:
+      context: .
+      dockerfile: infrastructure/Dockerfile
+      args: {SERVICE: worker}
+    command: python -m apps.worker.main
+    environment:
+      <<: *env
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      MODEL_BASE_URL: ${MODEL_BASE_URL:-https://api.openai.com/v1}
+      MCP_URL: ${MCP_URL:-}
+  web:
+    build: ./apps/web
+    depends_on: [api]
+    ports: ["127.0.0.1:5173:5173"]
+networks:
+  database:
+    external: true
+    name: agent-lab-db
+volumes:
+  sandbox_ipc:
+  workspace:
+  cache:
