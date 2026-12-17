@@ -22,6 +22,9 @@ def main():
             LAB_ORIGINS="",
             LAB_CREDENTIALS="{}",
             MODEL_API_KEY="",
+            LAB_VOICE_READY="yes",
+            LAB_VOICE_MODEL="test",
+            LAB_VOICE_KEY="",
         )
         from apps.api.main import app
         from apps.worker.main import claim, process

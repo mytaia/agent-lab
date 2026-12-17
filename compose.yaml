@@ -64,6 +64,7 @@ services:
       args: {SERVICE: api}
     environment:
       <<: *env
+      LAB_VOICE_READY: "${LAB_VOICE_KEY:+yes}"
       LAB_API_KEYS: ${LAB_API_KEYS:?configure API keys}
       LAB_IDENTITIES: ${LAB_IDENTITIES:-}
     command: uvicorn apps.api.main:app --host 0.0.0.0 --port 8000

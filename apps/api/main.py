@@ -224,7 +224,11 @@ def catalog(s, u):
         if k in c["tools"]
     ]
     c["remotes"] = list(json.loads(os.getenv("LAB_A2A") or "{}"))
-    c["voice_model"] = os.getenv("LAB_VOICE_MODEL", "")
+    c["voice_model"] = (
+        os.getenv("LAB_VOICE_MODEL", "")
+        if os.getenv("LAB_VOICE_READY") == "yes" or os.getenv("LAB_VOICE_KEY")
+        else ""
+    )
     c["timezones"] = ZONES
     records = rows(s, u, "config", "agents")
     c["versions"] = [{**r.data, "created": r.created} for r in records]

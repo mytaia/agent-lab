@@ -69,7 +69,7 @@
 
 ```powershell
 uv sync --frozen
-uv pip install -r apps/worker/requirements.txt
+uv pip install -r apps/worker/requirements.txt a2a-sdk==1.4.1
 .venv/Scripts/python -m pytest -q
 .venv/Scripts/ruff check apps/api apps/worker packages examples tests
 .venv/Scripts/python examples/client.py
@@ -115,3 +115,25 @@ node --test public.test.mjs
 Set-Location ../..
 Get-Content tests/network_smoke.py -Raw -Encoding utf8 | docker compose exec -T worker python -
 ```
+
+## AgentScope 执行方式
+
+进入「智能体 → 新建智能体 → 基本信息」选择执行方式。旧版配置默认为 react，本地表格流程保持独立。保存或发布时，POST /api/v1/config/agents 传入 mode，模型使用 default 或已有模型 ID。已有会话保留快照，发布后新建会话验证。
+
+| mode | SDK 入口 | 适用范围 |
+| --- | --- | --- |
+| react | Agent | 工具调用、问答和常规工作 |
+| goal | GoalPipeline | criteria 填写验收标准，attempts 限制执行与验收轮数，默认 3，范围 1 至 6 |
+| team | TeamPipeline | members 填写 1 至 6 条成员职责，每条对应一个独立成员。负责人可调用工具并按需分派，成员共享模型且无工具权限 |
+| a2a | A2AAgent | remote 传管理员登记的别名，每轮新建客户端，仅发送当前文字。暂不延续远程上下文或转发文件 |
+| realtime | RealtimeAgent | 使用 OpenAI Realtime 按轮处理文字、录音或 WAV，返回转写与可下载语音。一次录音最长 60 秒，24 kHz 单声道 PCM16，传入语音时优先处理语音 |
+
+目标模式示例
+
+```json
+{"name":"榜单核验助手","mode":"goal","model":"default","tools":["WebSearch","WebReader","Browser"],"criteria":"列出20条不同的榜单条目、查询时间和来源。不得用操作计划或未核实的材料代替结果。","attempts":3,"timeout":120}
+```
+
+执行者和验收者使用相同模型、不同上下文。验收者根据报告判断，不独立访问外部来源。模型需要支持结构化工具调用。验收失败会反馈给执行者，达到尝试上限或判定无法实现时返回失败。节点超时包括所有尝试，工作流节点自身的超时也会生效。验收可能误判，重要事实仍需核对。普通 ReAct 保留原有行为。
+
+远程与语音模式不授予本地工具。管理员可在 .env 设置 LAB_A2A='{"example":"https://agent.example.org"}'，远程端需提供同源的 Agent Card 与 A2A 流式接口。别名对本机所有登录用户可用。语音需要设置 LAB_VOICE_MODEL 和 LAB_VOICE_KEY，使用 SDK 支持的模型名。语音与文本将发送给指定服务，请确认数据权限与费用。配置缺失时可保存草稿。变更后确认无在途任务，再运行 docker compose -f compose.yaml -f compose.dev.yaml up -d --build。

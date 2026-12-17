@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {chromium} from "playwright";
 if(!process.env.LAB_WEB_TEST_URL) throw new Error("Run tests/browser.py with a temporary DB");
-const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||"chrome"});
+const browser=await chromium.launch({args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"],channel:process.env.BROWSER_CHANNEL||"chrome"});
 const page=await browser.newPage({viewport:{width:1440,height:900}});
 const errors=[]
 page.on("pageerror",e=>errors.push(e.message))
@@ -45,6 +45,7 @@ try{
  await page.getByLabel("成员 1").fill("核对各项数据")
  await page.getByText("远程智能体",{exact:true}).click()
  await page.getByText("语音智能体",{exact:true}).click()
+ await page.screenshot({path:"../../output/playwright/runtime.png"})
  await page.getByText("目标驱动",{exact:true}).click()
  await page.getByLabel("验收标准").fill("必须交付完整报告")
  await button("保存草稿").click()
@@ -72,6 +73,22 @@ try{
  await page.setViewportSize({width:390,height:844})
  await button("智能体").click()
  await button("新建智能体").waitFor()
+ await page.setViewportSize({width:1440,height:900})
+ await button("新建智能体").click()
+ await page.getByLabel("名称",{exact:true}).fill("语音测试")
+ await page.getByText("语音智能体",{exact:true}).click()
+ await button("发布版本").click()
+ await page.getByText(/已发布，新会话/).waitFor()
+ await button("工作台").click()
+ await button("新建会话").click()
+ const agent=page.getByLabel("智能体",{exact:true})
+ const option=agent.locator("option").filter({hasText:"语音测试"})
+ await agent.selectOption(await option.getAttribute("value"))
+ await button("录音").click()
+ await button("结束录音").waitFor()
+ await page.waitForTimeout(650)
+ await button("结束录音").click()
+ await page.getByText("语音输入.wav ×").waitFor()
  assert.deepEqual(errors,[])
  console.log("PASS agent drafts, publish, connections, service & application, marketplace, mobile navigation")
 } finally {await browser.close()}

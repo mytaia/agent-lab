@@ -291,20 +291,20 @@ function AgentEditor({
         <>
           {text("name", "名称")}
           {f.model==="local" ? <Alert type="info" title="本地表格流程" description="在模型与指令中选择语言模型后可切换 AgentScope 执行方式。"/> :
-          <Field label="执行方式">
+          <div role="group" className="field" aria-label="执行方式"><span>执行方式</span><small></small>
             <div className="runtime-choices">
               {modes.map(([key,name,sdk])=><button type="button" key={key} aria-pressed={f.mode===key} onClick={()=>patch({mode:key})}><b>{name}</b><small>{sdk}</small></button>)}
             </div>
             <small>{modes.find(m=>m[0]===f.mode)?.[3]}</small>
-          </Field>}
+          </div>}
           {f.mode==="goal" && <>
             {text("criteria","验收标准",4,"例如必须列出 20 条带出处的结果，只有计划或缺少条目时不得通过。")}
             {number("attempts","最多执行与验收轮数",1,6)}
           </>}
-          {f.mode==="team" && <Field label="成员职责" hint="成员使用同一模型，仅负责人可使用授权工具。每个成员单独描述，最多 6 人。">
+          {f.mode==="team" && <div role="group" className="field" aria-label="成员职责"><span>成员职责</span><small>成员使用同一模型，仅负责人可使用授权工具。每个成员单独描述，最多 6 人。</small>
             {f.members.map((role:string,i:number)=><div className="between" key={i}><Input.TextArea aria-label={"成员 "+(i+1)} rows={2} maxLength={600} value={role} onChange={e=>patch({members:f.members.map((v:string,j:number)=>i===j?e.target.value:v)})}/><Button onClick={()=>patch({members:f.members.filter((_:string,j:number)=>j!==i)})}>移除</Button></div>)}
             <Button disabled={f.members.length>=6} onClick={()=>patch({members:[...f.members,""]})}>添加成员</Button>
-          </Field>}
+          </div>}
           {f.mode==="a2a" && select("remote","远程服务",options(c.remotes||[]))}
           {f.mode==="realtime" && <p>OpenAI Realtime · {c.voice_model || "未配置"}</p>}
           {external && <Alert type={unavailable?"warning":"info"} title={unavailable?(f.mode==="a2a"?"请在 .env 登记 LAB_A2A 服务，可先保存草稿":"请配置 LAB_VOICE_MODEL 和 LAB_VOICE_KEY，可先保存草稿"):"独立服务"} description="保存后将清除本地工具、技能、连接器和 JSON 输出设置。"/>}

@@ -46,6 +46,7 @@ import { Studio } from "./Studio";
 import "./style.css";
 import "./console.css";
 import "./design.css";
+import {Recorder,VoicePlayer} from "./Voice";
 const states: Record<string, string> = {
   running: "执行中",
   queued: "排队中",
@@ -541,6 +542,7 @@ function App() {
                                 ))}
                               </details>
                             )}
+                            {t.output?.artifacts?.filter((a:Data)=>a.name==="语音回复.wav").map((a:Data)=><VoicePlayer key={a.artifact_id} id={a.artifact_id}/>)}
                             {t.output?.artifacts?.map((a: Data) => (
                               <Button
                                 key={a.artifact_id}
@@ -635,6 +637,7 @@ function App() {
                       >
                         添加文件
                       </Button>
+                      {isVoice && !running && !pending && <Recorder key={sid||agent} receive={receive} fail={failWith}/>}
                       <small>Enter 发送</small>
                       <Button
                         aria-label="发送"

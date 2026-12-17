@@ -714,3 +714,86 @@ def test_network_fallback():
         ]("example")
         assert json.loads(response)["results"][0]["category"] == "news"
         assert sources["https://example.org/"]["source"] == "Google 新闻"
+
+
+def test_external_modes(client, monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from a2a.types import AgentCard, StreamResponse
+
+    class Peer:
+        async def send_message(self, request):
+            yield StreamResponse(
+                message={"message_id": "reply", "parts": [{"text": "A2A OK"}]}
+            )
+
+        async def close(self):
+            pass
+
+    class Voice:
+        def __init__(self):
+            self.ready = asyncio.Event()
+
+        async def send(self, data):
+            if json.loads(data)["type"] == "response.create":
+                self.ready.set()
+
+        async def close(self):
+            pass
+
+        async def __aiter__(self):
+            await self.ready.wait()
+            for item in [
+                dict(type="response.output_item.added", item={"id": "voice"}),
+                dict(type="response.output_audio.delta", delta="AAAAAA=="),
+                dict(type="response.output_audio_transcript.delta", delta="voice OK"),
+                dict(type="response.done"),
+            ]:
+                yield json.dumps(item)
+            await asyncio.Event().wait()
+
+    c = client
+    monkeypatch.setenv("LAB_A2A", json.dumps({"sample": "https://peer.example"}))
+    monkeypatch.setenv("LAB_VOICE_MODEL", "gpt-realtime-2.1")
+    monkeypatch.setenv("LAB_VOICE_KEY", "test")
+    card = AgentCard(
+        name="Peer",
+        supported_interfaces=[
+            {
+                "url": "https://peer.example/api",
+                "protocol_binding": "JSONRPC",
+                "protocol_version": "1.0",
+            }
+        ],
+    )
+    with (
+        patch(
+            "a2a.client.A2ACardResolver.get_agent_card",
+            new=AsyncMock(return_value=card),
+        ),
+        patch("a2a.client.ClientFactory.create", return_value=Peer()),
+        patch("websockets.connect", new=AsyncMock(return_value=Voice())),
+    ):
+        for mode, expected in [("a2a", "A2A OK"), ("realtime", "voice OK")]:
+            cfg = send(
+                c,
+                "config/agents",
+                name=mode,
+                mode=mode,
+                model="default",
+                remote="sample",
+                timeout=6,
+            )
+            sid = send(c, "sessions", agent_id=cfg["series"])["session_id"]
+            a = send(c, f"sessions/{sid}/turns", message="test")
+            process(claim())
+            result = c.get("tasks/" + a["task_id"]).json()
+            assert result.get("result", {}).get("summary") == expected, result.get(
+                "error"
+            )
+            if mode == "realtime":
+                artifact = result["artifacts"][0]["artifact_id"]
+                assert c.get(f"artifacts/{artifact}/download").content.startswith(
+                    b"RIFF"
+                )
